@@ -4,8 +4,9 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 
 /**
- * Public (anon) client — safe to use in the browser.
- * With RLS enabled this client can only access rows allowed by policies.
+ * Public (anon) client. Since migration 017 every table has RLS on with
+ * no policies, so this client cannot read or write any app data.
+ * Use supabaseAdmin in API routes instead.
  */
 export const supabase = createClient(supabaseUrl, supabaseAnonKey);
 

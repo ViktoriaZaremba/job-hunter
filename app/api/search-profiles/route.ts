@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/lib/auth";
-import { supabase } from "@/lib/supabase";
+import { supabaseAdmin as supabase } from "@/lib/supabase";
 import { listSearchProfiles, dbToProfile } from "@/lib/search-profiles-store";
 
 async function getUserId(email: string): Promise<string | null> {

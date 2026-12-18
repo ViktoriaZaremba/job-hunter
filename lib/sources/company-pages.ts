@@ -2,7 +2,7 @@ import * as cheerio from "cheerio";
 import { SearchProfile } from "@/types";
 import { keywordMatches } from "@/lib/search-filter";
 import { scrapeCompanyWithAI } from "@/lib/ai-scraper";
-import { supabase } from "@/lib/supabase";
+import { supabaseAdmin as supabase } from "@/lib/supabase";
 import { JobCandidate, JobSource, SourceOptions, SourceProgressEvent } from "./types";
 
 /**

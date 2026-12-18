@@ -1,6 +1,6 @@
 import { NextAuthOptions } from "next-auth";
 import GoogleProvider from "next-auth/providers/google";
-import { supabase } from "./supabase";
+import { supabaseAdmin as supabase } from "./supabase";
 
 export const authOptions: NextAuthOptions = {
   providers: [

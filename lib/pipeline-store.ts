@@ -5,7 +5,7 @@
  * `users_seed_pipeline` from migration 001). Each user has exactly one row.
  */
 
-import { supabase } from "@/lib/supabase";
+import { supabaseAdmin as supabase } from "@/lib/supabase";
 import { Pipeline, StageDef } from "@/types";
 
 export async function fetchPipelineForUser(userId: string): Promise<Pipeline> {
