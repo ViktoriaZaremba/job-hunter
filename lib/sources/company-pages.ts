@@ -66,10 +66,11 @@ export class CompanyPagesSource implements JobSource {
     const companyIds = options.companyIds ?? [];
     if (companyIds.length === 0) return [];
 
-    const { data: companies } = await supabase
-      .from("companies")
-      .select("*")
-      .in("id", companyIds);
+    let query = supabase.from("companies").select("*").in("id", companyIds);
+    if (options.userId) {
+      query = query.or(`user_id.eq.${options.userId},is_global.eq.true`);
+    }
+    const { data: companies } = await query;
 
     if (!companies || companies.length === 0) return [];
 

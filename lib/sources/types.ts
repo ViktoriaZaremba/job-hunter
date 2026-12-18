@@ -41,4 +41,9 @@ export interface JobSource {
 export interface SourceOptions {
   /** Company IDs — only used by CompanyPagesSource */
   companyIds?: string[];
+  /**
+   * Caller's user id. CompanyPagesSource only loads companies the user owns
+   * or that are global, so another user's private company ids are ignored.
+   */
+  userId?: string;
 }

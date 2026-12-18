@@ -87,7 +87,7 @@ export async function POST(request: NextRequest) {
 
           const candidates = await source.search(
             profile,
-            { companyIds },
+            { companyIds, userId },
             (event: SourceProgressEvent) => {
               if (event.type === "progress") {
                 sendEvent({

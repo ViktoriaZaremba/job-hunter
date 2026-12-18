@@ -1,37 +1,61 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { supabaseAdmin as supabase } from "@/lib/supabase";
-import { dbToApplication } from "@/lib/api-transformers";
+import { dbToApplication, applicationToDb } from "@/lib/api-transformers";
 import { getBusinessDaysSinceContact } from "@/lib/pipeline-helpers";
 import { fetchPipelineForUser } from "@/lib/pipeline-store";
+import { applyOperations, ValidationError } from "@/lib/pipeline-resolver";
+import {
+  filterApplications,
+  resolveRequestOperations,
+  toCompactApplication,
+  validateCreateApplicationBody,
+  validatePatchFields,
+} from "@/lib/pipeline-agent";
+import { getRequestUser, unauthorized } from "@/lib/api-auth";
 
+// Per-request auth (cookie or Bearer token): never prerender, and never
+// cache fetches (a cached token lookup would keep revoked tokens alive).
+export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
+
+/**
+ * GET /api/applications
+ *   ?view=compact   one small object per application (for API agents)
+ *   ?q=<text>       case-insensitive match on company or position
+ *   ?stage=<name>   current stage name (e.g. "HR Interview", "Rejected")
+ *   ?open=true|false  not rejected and not closed (Offer Accepted/Declined)
+ * Without parameters the full list is returned, unchanged (the UI uses it).
+ */
 export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await getRequestUser(request);
+    if (!auth) return unauthorized();
 
-    const { data: user } = await supabase
-      .from("users")
-      .select("id")
-      .eq("email", session.user.email)
-      .single();
-
-    if (!user) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    const params = request.nextUrl.searchParams;
+    const view = params.get("view");
+    if (view && view !== "compact" && view !== "full") {
+      return NextResponse.json(
+        { error: 'view must be "compact" or "full"' },
+        { status: 400 }
+      );
     }
+    const filters = {
+      q: params.get("q"),
+      stage: params.get("stage"),
+      open: params.get("open"),
+    };
+    const needsPipeline =
+      view === "compact" || !!filters.stage || !!filters.open;
 
     const { data: applications, error } = await supabase
       .from("applications")
       .select("*")
-      .eq("user_id", user.id)
+      .eq("user_id", auth.userId)
       .order("created_at", { ascending: false });
 
     if (error) throw error;
 
-    const transformed = (applications ?? []).map((app) => {
+    let transformed = (applications ?? []).map((app) => {
       const a = dbToApplication(app);
       if (a.lastContactDate) {
         a.businessDaysSinceContact = getBusinessDaysSinceContact(
@@ -41,8 +65,23 @@ export async function GET(request: NextRequest) {
       return a;
     });
 
+    if (needsPipeline || filters.q) {
+      const pipeline = needsPipeline
+        ? await fetchPipelineForUser(auth.userId)
+        : { id: "", userId: auth.userId, stages: [] };
+      transformed = filterApplications(transformed, pipeline, filters);
+      if (view === "compact") {
+        return NextResponse.json(
+          transformed.map((a) => toCompactApplication(a, pipeline))
+        );
+      }
+    }
+
     return NextResponse.json(transformed);
-  } catch (error) {
+  } catch (error: any) {
+    if (error instanceof ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     console.error("Error fetching applications:", error);
     return NextResponse.json(
       { error: "Failed to fetch applications" },
@@ -51,71 +90,61 @@ export async function GET(request: NextRequest) {
   }
 }
 
+/**
+ * POST /api/applications
+ * Body: { companyName, position, url?, notes?,
+ *         stage?, substatus?,              // start in a stage other than To-do
+ *         fields?: { hrName, salary, ... } // any patch_fields field }
+ *   ?view=compact returns the compact shape.
+ */
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await getRequestUser(request);
+    if (!auth) return unauthorized();
+
+    const body = await request.json().catch(() => null);
+    if (!body || typeof body !== "object") {
+      return NextResponse.json({ error: "JSON body required" }, { status: 400 });
     }
 
-    const body = await request.json();
+    validateCreateApplicationBody(body); // throws ValidationError → 400
 
-    if (!body.companyName || !body.position) {
-      return NextResponse.json(
-        { error: "companyName and position are required" },
-        { status: 400 }
-      );
-    }
-
-    // Get or create user
-    let { data: user } = await supabase
-      .from("users")
-      .select("id")
-      .eq("email", session.user.email)
-      .single();
-
-    if (!user) {
-      const { data: newUser } = await supabase
-        .from("users")
-        .insert({
-          email: session.user.email,
-          name: session.user.name || "",
-          image: session.user.image,
-        })
-        .select("id")
-        .single();
-      user = newUser;
-      // The users_seed_pipeline trigger created the pipeline already.
-    }
-
-    // Find To-do stage in user's pipeline
-    const pipeline = await fetchPipelineForUser(user!.id);
-    const todoStage =
-      pipeline.stages.find((s) => s.name === "To-do") ??
-      pipeline.stages
-        .filter((s) => s.type === "normal")
-        .sort((a, b) => a.order - b.order)[0];
-    if (!todoStage) {
-      return NextResponse.json(
-        { error: "Pipeline has no normal stage" },
-        { status: 500 }
-      );
-    }
-
+    const pipeline = await fetchPipelineForUser(auth.userId);
     const today = new Date().toISOString().split("T")[0];
 
+    // Optional initial stage + extra fields, validated like PATCH.
+    const ops: any[] = [];
+    if (body.stage !== undefined) {
+      ops.push({
+        op: "set_stage_status",
+        stage: body.stage,
+        substatus: body.substatus ?? null,
+      });
+    }
+    const extraFields =
+      body.fields !== undefined ? validatePatchFields(body.fields) : {};
+    const resolved =
+      ops.length > 0
+        ? resolveRequestOperations({ ops }, pipeline, {
+            currentNotes: null,
+            today,
+          })
+        : [];
+    const state = applyOperations({ stageStatuses: {} }, resolved, pipeline);
+
     const dbData = {
-      user_id: user!.id,
+      ...applicationToDb(extraFields),
+      user_id: auth.userId,
       company_name: body.companyName,
       position: body.position,
       url: body.url ?? null,
-      notes: body.notes ?? null,
-      last_contact_date: today,
+      notes: body.notes ?? extraFields.notes ?? null,
+      last_contact_date: extraFields.lastContactDate || today,
 
       // Single source of truth: empty stage_statuses → canonical = To-do
-      stage_statuses: {},
-      current_stage_id: todoStage.id,
-      rejected_at_stage_id: null,
+      stage_statuses: state.stageStatuses,
+      current_stage_id: state.currentStageId,
+      rejected_at_stage_id: state.rejectedAtStageId,
     };
 
     const { data: application, error } = await supabase
@@ -132,8 +161,17 @@ export async function POST(request: NextRequest) {
       details: `${body.position} at ${body.companyName}`,
     });
 
-    return NextResponse.json(dbToApplication(application), { status: 201 });
+    const created = dbToApplication(application);
+    if (request.nextUrl.searchParams.get("view") === "compact") {
+      return NextResponse.json(toCompactApplication(created, pipeline), {
+        status: 201,
+      });
+    }
+    return NextResponse.json(created, { status: 201 });
   } catch (error: any) {
+    if (error instanceof ValidationError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     console.error("Error creating application:", error);
     return NextResponse.json(
       { error: error?.message ?? "Failed to create application" },

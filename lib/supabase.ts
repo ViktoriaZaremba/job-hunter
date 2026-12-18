@@ -4,11 +4,23 @@ const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
 const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!;
 
 /**
+ * Next.js 14 patches global fetch and, in route handlers that never touch
+ * cookies()/headers() (e.g. the Bearer-token path), caches responses in
+ * .next/cache/fetch-cache. A cached Supabase query means stale data and,
+ * worse, a revoked API token that keeps working. Force every Supabase
+ * request to bypass the cache, whatever the route config says.
+ */
+const noStoreFetch: typeof fetch = (input, init) =>
+  fetch(input, { ...init, cache: "no-store" });
+
+const clientOptions = { global: { fetch: noStoreFetch } };
+
+/**
  * Public (anon) client. Since migration 017 every table has RLS on with
  * no policies, so this client cannot read or write any app data.
  * Use supabaseAdmin in API routes instead.
  */
-export const supabase = createClient(supabaseUrl, supabaseAnonKey);
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, clientOptions);
 
 /**
  * Server-side admin client — bypasses RLS entirely.
@@ -19,7 +31,7 @@ const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 if (!serviceRoleKey) {
   throw new Error("SUPABASE_SERVICE_ROLE_KEY is not set");
 }
-export const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey);
+export const supabaseAdmin = createClient(supabaseUrl, serviceRoleKey, clientOptions);
 
 // SQL для створення таблиць в Supabase
 export const createTablesSQL = `

@@ -4,7 +4,7 @@ import { SessionProvider, signOut, useSession } from "next-auth/react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
-import { LogOut, Menu, X } from "lucide-react";
+import { KeyRound, LogOut, Menu, X } from "lucide-react";
 import { FeedbackWidget } from "@/components/FeedbackWidget";
 import { useState } from "react";
 
@@ -69,6 +69,18 @@ function DashboardHeader() {
               <span className="hidden lg:block text-sm text-text-secondary">
                 {session.user.email}
               </span>
+              <Link
+                href="/dashboard/api-tokens"
+                className={`hidden md:flex btn-ghost h-9 px-3 ${
+                  pathname?.startsWith("/dashboard/api-tokens")
+                    ? "text-text-primary bg-muted"
+                    : ""
+                }`}
+                title="API tokens"
+              >
+                <KeyRound size={16} />
+                <span className="hidden lg:inline">API</span>
+              </Link>
               <button
                 onClick={() => signOut({ callbackUrl: "/" })}
                 className="hidden md:flex btn-ghost h-9 px-3"
@@ -119,6 +131,14 @@ function DashboardHeader() {
               <p className="px-3 text-[12px] text-text-muted mb-2 truncate">
                 {session.user.email}
               </p>
+              <Link
+                href="/dashboard/api-tokens"
+                onClick={() => setMobileMenuOpen(false)}
+                className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-[15px] font-medium text-text-secondary hover:text-text-primary hover:bg-muted/60 transition"
+              >
+                <KeyRound size={16} />
+                API tokens
+              </Link>
               <button
                 onClick={() => signOut({ callbackUrl: "/" })}
                 className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-[15px] font-medium text-text-secondary hover:text-text-primary hover:bg-muted/60 transition"

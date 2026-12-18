@@ -19,6 +19,7 @@
     "migrate:state-model": "tsx scripts/migrate-state-model.ts",
     "migrate:state-model:apply": "tsx scripts/migrate-state-model.ts --apply",
     "test:resolver": "tsx scripts/test-pipeline-resolver.ts",
+    "test:api": "tsx scripts/test-api-agent.ts",
     "test:e2e": "npx playwright test"
   },
   "dependencies": {

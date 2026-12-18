@@ -1,21 +1,31 @@
-import { NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
-import { fetchPipelineForEmail } from "@/lib/pipeline-store";
+import { NextRequest, NextResponse } from "next/server";
+import { fetchPipelineForUser } from "@/lib/pipeline-store";
+import { compactPipeline } from "@/lib/pipeline-agent";
+import { getRequestUser, unauthorized } from "@/lib/api-auth";
 
-export async function GET() {
+// Per-request auth (cookie or Bearer token): never prerender, and never
+// cache fetches (a cached token lookup would keep revoked tokens alive).
+export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
+
+/**
+ * GET /api/pipeline — the caller's pipeline (stages + substatuses).
+ *   ?view=compact → names only: { stages: [{ name, substatuses }, ...] }
+ */
+export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const auth = await getRequestUser(request);
+    if (!auth) return unauthorized();
 
-    const pipeline = await fetchPipelineForEmail(session.user.email);
+    const pipeline = await fetchPipelineForUser(auth.userId);
+    if (request.nextUrl.searchParams.get("view") === "compact") {
+      return NextResponse.json(compactPipeline(pipeline));
+    }
     return NextResponse.json(pipeline);
   } catch (error: any) {
     console.error("GET /api/pipeline error:", error);
     return NextResponse.json(
-      { error: error?.message ?? "Failed to load pipeline" },
+      { error: "Failed to load pipeline" },
       { status: 500 }
     );
   }

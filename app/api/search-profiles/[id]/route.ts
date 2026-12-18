@@ -1,17 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { supabaseAdmin as supabase } from "@/lib/supabase";
+import { getRequestUser, unauthorized } from "@/lib/api-auth";
 import { dbToProfile, getSearchProfile } from "@/lib/search-profiles-store";
 
-async function getUserId(email: string): Promise<string | null> {
-  const { data } = await supabase
-    .from("users")
-    .select("id")
-    .eq("email", email)
-    .single();
-  return data?.id ?? null;
-}
+// Per-request auth (cookie or Bearer token): never prerender, and never
+// cache fetches (a cached token lookup would keep revoked tokens alive).
+export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 
 function sanitizeKeywords(arr: any): string[] {
   if (!Array.isArray(arr)) return [];
@@ -34,14 +29,9 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const userId = await getUserId(session.user.email);
-    if (!userId) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
-    }
+    const auth = await getRequestUser(request);
+    if (!auth) return unauthorized();
+    const userId = auth.userId;
 
     const existing = await getSearchProfile(params.id);
     if (!existing || existing.userId !== userId) {
@@ -103,6 +93,7 @@ export async function PATCH(
       .from("search_profiles")
       .update(updates)
       .eq("id", params.id)
+      .eq("user_id", userId)
       .select()
       .single();
 
@@ -126,14 +117,9 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const userId = await getUserId(session.user.email);
-    if (!userId) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
-    }
+    const auth = await getRequestUser(request);
+    if (!auth) return unauthorized();
+    const userId = auth.userId;
 
     const existing = await getSearchProfile(params.id);
     if (!existing || existing.userId !== userId) {
@@ -166,14 +152,16 @@ export async function DELETE(
         await supabase
           .from("search_profiles")
           .update({ is_default: true })
-          .eq("id", other.id);
+          .eq("id", other.id)
+          .eq("user_id", userId);
       }
     }
 
     const { error } = await supabase
       .from("search_profiles")
       .delete()
-      .eq("id", params.id);
+      .eq("id", params.id)
+      .eq("user_id", userId);
     if (error) throw error;
 
     return NextResponse.json({ success: true });

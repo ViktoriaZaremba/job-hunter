@@ -1,35 +1,32 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { supabaseAdmin as supabase } from "@/lib/supabase";
+import { getRequestUser, unauthorized } from "@/lib/api-auth";
 
-async function getUserId(email: string): Promise<string | null> {
-  const { data } = await supabase
-    .from("users")
-    .select("id")
-    .eq("email", email)
-    .single();
-  return data?.id ?? null;
-}
+// Per-request auth (cookie or Bearer token): never prerender, and never
+// cache fetches (a cached token lookup would keep revoked tokens alive).
+export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 
 /**
- * Verify the company belongs to the current user (not global, not another user's).
+ * Verify the company belongs to the current user.
+ *   - someone else's private company → 404 (do not reveal it exists)
+ *   - a global company owned by someone else → 403 (it is visible to
+ *     everyone in the scraper, so its existence is not a secret)
  */
 async function verifyOwnership(
   companyId: string,
   userId: string
-): Promise<{ ok: boolean; error?: string }> {
+): Promise<{ ok: true } | { ok: false; status: number; error: string }> {
   const { data: company } = await supabase
     .from("companies")
     .select("user_id, is_global")
     .eq("id", companyId)
-    .single();
+    .maybeSingle();
 
-  if (!company) return { ok: false, error: "Company not found" };
-  if (company.is_global && company.user_id !== userId)
-    return { ok: false, error: "Cannot modify a shared company" };
+  if (!company || (company.user_id !== userId && !company.is_global))
+    return { ok: false, status: 404, error: "Company not found" };
   if (company.user_id !== userId)
-    return { ok: false, error: "Not your company" };
+    return { ok: false, status: 403, error: "Cannot modify a shared company" };
   return { ok: true };
 }
 
@@ -38,27 +35,23 @@ export async function DELETE(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const userId = await getUserId(session.user.email);
-    if (!userId)
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    const auth = await getRequestUser(request);
+    if (!auth) return unauthorized();
+    const userId = auth.userId;
 
     const ownership = await verifyOwnership(params.id, userId);
     if (!ownership.ok) {
       return NextResponse.json(
         { error: ownership.error },
-        { status: 403 }
+        { status: ownership.status }
       );
     }
 
     const { error } = await supabase
       .from("companies")
       .delete()
-      .eq("id", params.id);
+      .eq("id", params.id)
+      .eq("user_id", userId);
     if (error) throw error;
 
     return NextResponse.json({ success: true });
@@ -76,20 +69,15 @@ export async function PATCH(
   { params }: { params: { id: string } }
 ) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    const userId = await getUserId(session.user.email);
-    if (!userId)
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    const auth = await getRequestUser(request);
+    if (!auth) return unauthorized();
+    const userId = auth.userId;
 
     const ownership = await verifyOwnership(params.id, userId);
     if (!ownership.ok) {
       return NextResponse.json(
         { error: ownership.error },
-        { status: 403 }
+        { status: ownership.status }
       );
     }
 
@@ -111,6 +99,7 @@ export async function PATCH(
       .from("companies")
       .update(updates)
       .eq("id", params.id)
+      .eq("user_id", userId)
       .select()
       .single();
 

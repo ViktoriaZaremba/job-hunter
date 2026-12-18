@@ -1,41 +1,50 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { supabaseAdmin as supabase } from "@/lib/supabase";
+import { getRequestUser, unauthorized } from "@/lib/api-auth";
+
+// Per-request auth (cookie or Bearer token): never prerender, and never
+// cache fetches (a cached token lookup would keep revoked tokens alive).
+export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    const auth = await getRequestUser(request);
+    if (!auth) return unauthorized();
+    const user = { id: auth.userId };
+
+    const body = await request.json().catch(() => null);
+    const ids: unknown = body?.ids ?? [];
+
+    if (
+      !Array.isArray(ids) ||
+      ids.length === 0 ||
+      !ids.every((x) => typeof x === "string")
+    ) {
+      return NextResponse.json(
+        { error: "ids must be a non-empty array of job id strings" },
+        { status: 400 }
+      );
     }
 
-    const { data: user } = await supabase
-      .from("users")
-      .select("id")
-      .eq("email", session.user.email)
-      .single();
-
-    if (!user) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
-    }
-
-    const body = await request.json();
-    const ids: string[] = body.ids ?? [];
-
-    if (!Array.isArray(ids) || ids.length === 0) {
-      return NextResponse.json({ error: "ids array is required" }, { status: 400 });
-    }
-
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("jobs")
       .delete()
-      .in("id", ids)
-      .eq("user_id", user.id); // ensure user can only delete their own jobs
+      .in("id", ids as string[])
+      .eq("user_id", user.id) // ensure user can only delete their own jobs
+      .select("id");
 
-    if (error) throw error;
+    if (error) {
+      if (error.code === "22P02") {
+        return NextResponse.json(
+          { error: "ids must be valid job ids" },
+          { status: 400 }
+        );
+      }
+      throw error;
+    }
 
-    return NextResponse.json({ success: true, deleted: ids.length });
+    return NextResponse.json({ success: true, deleted: data?.length ?? 0 });
   } catch (error) {
     console.error("Error bulk deleting jobs:", error);
     return NextResponse.json(

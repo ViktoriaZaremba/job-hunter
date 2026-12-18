@@ -1,17 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getServerSession } from "next-auth";
-import { authOptions } from "@/lib/auth";
 import { supabaseAdmin as supabase } from "@/lib/supabase";
+import { getRequestUser, unauthorized } from "@/lib/api-auth";
 import { listSearchProfiles, dbToProfile } from "@/lib/search-profiles-store";
 
-async function getUserId(email: string): Promise<string | null> {
-  const { data } = await supabase
-    .from("users")
-    .select("id")
-    .eq("email", email)
-    .single();
-  return data?.id ?? null;
-}
+// Per-request auth (cookie or Bearer token): never prerender, and never
+// cache fetches (a cached token lookup would keep revoked tokens alive).
+export const dynamic = "force-dynamic";
+export const fetchCache = "force-no-store";
 
 function sanitizeKeywords(arr: any): string[] {
   if (!Array.isArray(arr)) return [];
@@ -29,16 +24,11 @@ function sanitizeKeywords(arr: any): string[] {
   return out;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const userId = await getUserId(session.user.email);
-    if (!userId) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
-    }
+    const auth = await getRequestUser(request);
+    if (!auth) return unauthorized();
+    const userId = auth.userId;
     const profiles = await listSearchProfiles(userId);
     return NextResponse.json(profiles);
   } catch (error: any) {
@@ -52,14 +42,9 @@ export async function GET() {
 
 export async function POST(request: NextRequest) {
   try {
-    const session = await getServerSession(authOptions);
-    if (!session?.user?.email) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const userId = await getUserId(session.user.email);
-    if (!userId) {
-      return NextResponse.json({ error: "User not found" }, { status: 404 });
-    }
+    const auth = await getRequestUser(request);
+    if (!auth) return unauthorized();
+    const userId = auth.userId;
 
     const body = await request.json();
     const name = String(body.name ?? "").trim();
