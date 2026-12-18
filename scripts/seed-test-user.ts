@@ -99,6 +99,31 @@ const APPS: AppSeed[] = [
     lastContactDate: "2026-06-16",
   },
 
+  // === HR Communication / In Progress, Waiting ===
+  // Recruiter is clarifying details; resume not clearly passed, no interview yet.
+  // (Without an "HR Communication" stage (019 not applied) the app is still
+  // inserted, only that key is dropped, so it lands in Resume.)
+  {
+    company: "Miro",
+    position: "Technical Program Manager",
+    url: "https://miro.com/careers/tpm",
+    stageStatuses: { Resume: "Passed", "HR Communication": "In Progress" },
+    hrName: "Anna Kowalska",
+    communicationChannel: "LinkedIn",
+    lastContactDate: "2026-06-18",
+    notes: "Asked about notice period and relocation; waiting for the role's salary band",
+  },
+  {
+    company: "Wise",
+    position: "Delivery Manager",
+    url: "https://wise.com/careers/dm",
+    stageStatuses: { Resume: "Waiting", "HR Communication": "Waiting" },
+    hrName: "Tom Becker",
+    communicationChannel: "Email",
+    lastContactDate: "2026-06-12",
+    notes: "Sent answers to the recruiter's screening questions",
+  },
+
   // === HR Interview / Scheduled ===
   {
     company: "GitLab",

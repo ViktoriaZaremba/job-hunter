@@ -119,14 +119,24 @@ export function computeFunnel(
   pipeline: Pipeline
 ): FunnelStep[] {
   const k = computeKpis(applications, pipeline);
+  const countReached = (stage: StageDef | undefined) =>
+    stage
+      ? applications.filter((app) => reachedStage(app, stage, pipeline)).length
+      : 0;
   const resume = findStageByName(pipeline, "Resume");
-  const reachedResume = resume
-    ? applications.filter((app) => reachedStage(app, resume, pipeline)).length
-    : 0;
+  const hrComm = findStageByName(pipeline, "HR Communication");
 
+  // HR Communication is optional: a pipeline that doesn't have the stage
+  // (not migrated yet) gets no step at all instead of a fake 0, which
+  // would also make the HR Interviews conversion meaningless.
+  // "Reached" is order-based, so cards that went straight from Resume to
+  // an interview are counted here too — like Resume counts everyone past it.
   const steps: { label: string; count: number }[] = [
     { label: "Applications", count: k.total },
-    { label: "Resume", count: reachedResume },
+    { label: "Resume", count: countReached(resume) },
+    ...(hrComm
+      ? [{ label: "HR Communication", count: countReached(hrComm) }]
+      : []),
     { label: "HR Interviews", count: k.reachedHR },
     { label: "Technical Interviews", count: k.reachedTech },
     { label: "Final Interviews", count: k.reachedFinal },
@@ -238,16 +248,20 @@ export interface TimeMetric {
 
 /**
  * Average response time: avg createdAt → updatedAt for applications that
- * either reached HR Interview (or beyond) OR were rejected.
+ * either reached HR Communication / HR Interview (or beyond) OR were
+ * rejected. A recruiter conversation counts as a response. Pipelines
+ * without an HR Communication stage fall back to HR Interview.
  */
 export function averageResponseTime(
   applications: Application[],
   pipeline: Pipeline
 ): TimeMetric {
-  const hr = findStageByName(pipeline, "HR Interview");
+  const firstResponse =
+    findStageByName(pipeline, "HR Communication") ??
+    findStageByName(pipeline, "HR Interview");
   const eligible = applications.filter((a) => {
     if (isRejected(a, pipeline)) return true;
-    if (hr && reachedStage(a, hr, pipeline)) return true;
+    if (firstResponse && reachedStage(a, firstResponse, pipeline)) return true;
     return false;
   });
 

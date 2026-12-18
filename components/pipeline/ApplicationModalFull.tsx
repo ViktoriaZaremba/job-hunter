@@ -335,7 +335,7 @@ export function ApplicationModalFull({
           {/* Section 2 — Pipeline (per-stage statuses) */}
           <Section title="Pipeline">
             <div
-              className="grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-3"
+              className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-2 sm:gap-3"
             >
               {pipelineSectionStages.map((stage) => (
                 <PipelineStageCell

@@ -176,5 +176,68 @@ const combined = applyOperations(
 eq(combined.fieldUpdates, { rejectionReason: 'Country location', hrName: 'Anna' }, 'patch_fields collected');
 eq(combined.currentStageId, hrId, 'combined canonical = HR');
 
+console.log('\n=== HR Communication stage (019 default pipeline) ===');
+// The pipeline above is the pre-019 default; this one has the new stage
+// between Resume and HR Interview (all later orders shifted by one).
+const hrCommId = 'hrcomm';
+const pipeline019: Pipeline = {
+  id: 'pipe019',
+  userId: 'u',
+  stages: [
+    stage(todoId, 'To-do', 0, 'normal', undefined, []),
+    stage(resumeId, 'Resume', 1, 'normal', undefined, ['Scheduled / Sent', 'Waiting', 'Passed']),
+    stage(hrCommId, 'HR Communication', 2, 'normal', undefined, ['In Progress', 'Waiting', 'Passed']),
+    stage(hrId, 'HR Interview', 3, 'normal', undefined, ['Scheduled / Sent', 'Waiting', 'Passed']),
+    stage(techId, 'Technical Interview', 4, 'normal', undefined, ['Scheduled / Sent', 'Waiting', 'Passed']),
+    stage(finalId, 'Final Interview', 5, 'normal', undefined, ['Scheduled / Sent', 'Waiting', 'Passed']),
+    stage(rejectedId, 'Rejected', 6, 'aggregator', 'rejection', []),
+    stage(offerId, 'Offer', 7, 'normal', undefined, ['Pending', 'Accepted', 'Declined']),
+  ],
+};
+eq(
+  resolveCanonicalPosition({ [resumeId]: 'Passed', [hrCommId]: 'In Progress' }, pipeline019),
+  { currentStageId: hrCommId, rejectedAtStageId: null },
+  'Resume Passed + HR Communication In Progress -> HR Communication'
+);
+eq(
+  resolveCanonicalPosition({ [resumeId]: 'Passed', [hrCommId]: 'Waiting', [hrId]: 'Scheduled / Sent' }, pipeline019),
+  { currentStageId: hrId, rejectedAtStageId: null },
+  'HR Communication Waiting + HR Scheduled -> HR Interview'
+);
+eq(
+  resolveCanonicalPosition({ [resumeId]: 'Waiting', [hrCommId]: 'Rejected' }, pipeline019),
+  { currentStageId: rejectedId, rejectedAtStageId: hrCommId },
+  'HR Communication Rejected -> Rejected at HR Communication'
+);
+const backToHrComm = applyOperation(
+  { stageStatuses: { [resumeId]: 'Passed', [hrCommId]: 'Passed', [hrId]: 'Waiting' } },
+  { op: 'set_stage_status', stageId: hrCommId, substatus: 'Waiting' },
+  pipeline019
+);
+eq(
+  backToHrComm.stageStatuses,
+  { [resumeId]: 'Passed', [hrCommId]: 'Waiting', [hrId]: null, [techId]: null, [finalId]: null, [offerId]: null },
+  'Backward drag HR -> HR Communication/Waiting clears HR and later'
+);
+eq(backToHrComm.currentStageId, hrCommId, 'Backward drag canonical = HR Communication');
+const resumeFromHrComm = applyOperation(
+  { stageStatuses: { [resumeId]: 'Passed', [hrCommId]: 'In Progress' } },
+  { op: 'set_stage_status', stageId: resumeId, substatus: 'Passed' },
+  pipeline019
+);
+eq(resumeFromHrComm.stageStatuses[hrCommId], null, 'Drag back to Resume clears HR Communication');
+eq(resumeFromHrComm.currentStageId, resumeId, 'Drag back to Resume canonical = Resume');
+let threw = false;
+try {
+  applyOperation(
+    { stageStatuses: {} },
+    { op: 'set_stage_status', stageId: hrCommId, substatus: 'Scheduled / Sent' },
+    pipeline019
+  );
+} catch {
+  threw = true;
+}
+eq(threw, true, '"Scheduled / Sent" is not a valid HR Communication substatus');
+
 console.log(`\n${pass} passed, ${fail} failed`);
 process.exit(fail > 0 ? 1 : 0);

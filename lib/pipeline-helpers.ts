@@ -110,6 +110,7 @@ export function getStageColor(stage: StageDef | string): string {
   const colors: Record<string, string> = {
     "To-do": "bg-text-muted",
     Resume: "bg-ink-300",
+    "HR Communication": "bg-teal-200",
     "HR Interview": "bg-teal-400",
     "Technical Interview": "bg-sand-400",
     "Final Interview": "bg-ink",
@@ -127,6 +128,7 @@ export function getStatusBadgeColor(status: string | null | undefined): string {
   const colors: Record<string, string> = {
     "Not Started": "bg-muted text-text-secondary",
     "Scheduled / Sent": "bg-ink-50 text-ink-600",
+    "In Progress": "bg-ink-50 text-ink-600",
     Waiting: "bg-sand-50 text-sand-600",
     Passed: "bg-teal-50 text-teal-600",
     Rejected: "bg-clay-50 text-clay-500",

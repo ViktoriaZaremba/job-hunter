@@ -285,7 +285,7 @@ function TimingSection({
             title="Average response time"
             description={[
               "Average time between when an application was added and when it received its first response.",
-              "First response means the canonical stage progressed to HR Interview (or beyond) or the application was rejected.",
+              "First response means the canonical stage progressed to HR Communication or HR Interview (or beyond), or the application was rejected.",
               "Note: per-stage timestamps are not yet stored, so this metric uses created_at → updated_at as a proxy.",
             ].join("\n\n")}
             formula="Average(updated_at − created_at) for responded apps"
